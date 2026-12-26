@@ -1,15 +1,7 @@
 <p align="center"><img src="crates/shell/res/orbprism.png" width="128" height="128" alt="ORBPRISM"></p>
 <h1 align="center">ORBPRISM</h1>
 
-<p align="center">
-  <a href="https://github.com/deepakkumarmani907-sketch/ORBPRISM/releases/download/v1.0.1/orbprism.exe"><strong>⬇ Download orbprism.exe (v1.0.1 · Windows 11 x64)</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/deepakkumarmani907-sketch/ORBPRISM/releases/tag/v1.0.1">Release Notes &amp; SHA-256</a>
-</p>
-
-> **Looking for `orbprism.exe`?** GitHub's green **Code → Download ZIP** button only downloads source code (not the compiled app). Download the ready-to-run **`orbprism.exe`** from the **[Releases](https://github.com/deepakkumarmani907-sketch/ORBPRISM/releases/tag/v1.0.1)** page above.
-
-Version `1.0.1` · Windows 11 (x64) · `orbprism.exe` · Repository: `https://github.com/deepakkumarmani907-sketch/ORBPRISM` *(private)*
+Version `1.0.1` · Windows 11 (x64) · `orbprism.exe` · Repository: `https://github.com/deepakkumarmani907-sketch/ORBPRISM` *(public)*
 
 ORBPRISM is a native Rust Windows 11 shell derived from [Smooth](https://github.com/fursonek/smooth) (GPL-3.0).
 
@@ -99,7 +91,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download the single-file executable directly from **[Releases → v1.0.1](https://github.com/deepakkumarmani907-sketch/ORBPRISM/releases/tag/v1.0.1)** (`orbprism.exe`), or build it locally from source:
+Download **`orbprism.exe`** directly from the front of this repository or from **[Releases → v1.0.1](https://github.com/deepakkumarmani907-sketch/ORBPRISM/releases/tag/v1.0.1)**, or build it locally from source:
 
 ```
 orbprism.exe --try        beside the Windows taskbar, no keys taken

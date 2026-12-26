@@ -3,6 +3,7 @@
 /out/
 *.pdb
 *.exe
+!/orbprism.exe
 *.new.exe
 *.old.exe
 
