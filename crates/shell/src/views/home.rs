@@ -147,6 +147,9 @@ fn media(ui: &mut Ui, r: Rect) {
     if loading {
         ui.p.ring(cover.cx(), cover.cy(), 15.0, 3.0, 0.72, c.accent, c.track);
     }
+    let cs = ui.spot(cover, tr("Open playing app"), 13.0, Act::MediaOpen);
+    cs.tip = Some(tr("Open playing app").into());
+    cs.lift = 2.0;
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
     if t.sources > 1 {
@@ -155,6 +158,8 @@ fn media(ui: &mut Ui, r: Rect) {
     }
     ui.text(if loading { tr("Loading next song…") } else { &t.title }, rect(top.x, top.y, top.w, 21.0), 14.5, 600, if loading { c.accent } else { c.text });
     ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
+    let ts = ui.spot(top, tr("Open playing app"), 10.0, Act::MediaOpen);
+    ts.tip = Some(tr("Open playing app").into());
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
     if t.duration > 0.0 {
@@ -289,7 +294,8 @@ pub fn body(ui: &mut Ui) {
             }
             let [more, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
             ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
-            ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
+            let label = if st.stash_clearing.is_some() { tr("Clearing…") } else { tr("Clear everything") };
+            ui.button(clear, None, label, Kind::Quiet, Act::StashClear);
         }
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
@@ -324,7 +330,8 @@ pub fn body(ui: &mut Ui) {
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
                 ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
-            ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
+            let label = if st.notes_clearing.is_some() { tr("Clearing…") } else { tr("Clear everything") };
+            ui.button(a.center(170.0, 28.0), None, label, Kind::Quiet, Act::NotesClear);
         }
     }
 }

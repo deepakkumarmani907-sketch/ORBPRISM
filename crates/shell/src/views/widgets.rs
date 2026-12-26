@@ -25,6 +25,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Gpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + if st.stats.vram_total > 0 { 82.0 } else { 0.0 }),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
@@ -52,7 +53,8 @@ fn windows<'s>(st: &'s State, id: &str) -> Vec<&'s Win> {
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
     let mut h = a.cut_top(24.0);
     a.cut_top(6.0);
-    let w = ui.p.measure(right, 12.5, 400) + 4.0;
+    let max_r = (h.w - 110.0).max(0.0);
+    let w = (ui.p.measure(right, 12.5, 400) + 4.0).min(max_r);
     ui.right(right, h.cut_right(w), 12.5, 400, ui.c.dim);
     ui.text(s, h, 15.0, 600, ui.c.text);
 }
@@ -93,6 +95,34 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.cpu), true);
             top(ui, a, false);
+        }
+        Island::Gpu => {
+            let s = &st.stats;
+            let adapter = if s.gpu_name.is_empty() { tr("Graphics adapter") } else { &s.gpu_name };
+            title(ui, &mut a, tr("Graphics"), adapter);
+            let mut r = a.cut_top(80.0);
+            a.cut_top(12.0);
+            ui.card(r);
+            r = r.inset(14.0, 12.0);
+            ui.text(&percent(s.gpu), r.cut_left(86.0), 26.0, 600, c.text);
+            let mut h: Vec<f32> = st.gpu.iter().copied().collect();
+            while h.len() < 60 {
+                h.insert(0, 0.0);
+            }
+            ui.p.chart(r, &h, 2.0, load_color(&c, s.gpu), true);
+            if s.vram_total > 0 {
+                let card = a.cut_top(70.0);
+                ui.card(card);
+                let mut q = card.inset(14.0, 12.0);
+                let mut head = q.cut_top(20.0);
+                let right = format!("{} / {}", bytes(s.vram_used), bytes(s.vram_total));
+                ui.right(&right, head.cut_right(140.0), 12.0, 400, c.dim);
+                ui.text(tr("VRAM"), head, 13.0, 600, c.text);
+                let b = rect(q.x, q.bottom() - 10.0, q.w, 7.0);
+                let v = (s.vram_used as f32 / s.vram_total.max(1) as f32).clamp(0.0, 1.0);
+                ui.p.fill(b, 3.5, c.track);
+                ui.p.fill(rect(b.x, b.y, (b.w * v).max(7.0), b.h), 3.5, load_color(&c, v));
+            }
         }
         Island::Network => {
             title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });

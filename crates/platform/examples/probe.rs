@@ -109,6 +109,13 @@ fn main() {
                     println!("{q}: {:?} in {:?}", r.map(|v| v.len()), t.elapsed());
                 }
             }
+            "gpu" => {
+                let mut s = stats::Sampler::default();
+                let _ = s.sample_with_gpu(true);
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                let r = s.sample_with_gpu(true);
+                println!("GPU={:.1}% name={:?} vram={}/{} MB", r.gpu * 100.0, r.gpu_name, r.vram_used / (1 << 20), r.vram_total / (1 << 20));
+            }
             "tidy" => util::give_back(),
             // Time to look at the process from outside.
             "pause" => wait(4000),

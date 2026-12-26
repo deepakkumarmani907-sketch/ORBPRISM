@@ -275,7 +275,7 @@ impl Overlay {
         Ok(())
     }
     /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
-    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, smooth: bool, crossfade_page: bool) -> Result<()> {
         let _ = self.touch.set_color(Self::touch_color(st, &self.edges, 0.5));
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
@@ -289,9 +289,22 @@ impl Overlay {
             }
             None => Backdrop::Live,
         };
+        let dur = if smooth && !motion.reduced {
+            std::time::Duration::from_millis(match motion.speed {
+                smooth_motion::Speed::Relaxed => 900,
+                smooth_motion::Speed::Normal => 680,
+                smooth_motion::Speed::Snappy => 420,
+            })
+        } else {
+            std::time::Duration::ZERO
+        };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), st.cfg.look.blur)?;
         if let Some(d) = &self.dock {
-            d.style(&self.style, &st.pal)?;
+            if dur.is_zero() {
+                d.style(&self.style, &st.pal)?;
+            } else {
+                d.style_smooth(&self.style, &st.pal, dur)?;
+            }
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self
@@ -300,7 +313,7 @@ impl Overlay {
             .map(|b| &mut b.1)
             .chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.toast_card, &mut self.side_player, &mut self.cargo].into_iter().flatten())
         {
-            s.redo(&cx, &self.style)?;
+            s.redo_smooth(&cx, &self.style, dur, crossfade_page)?;
         }
         self.target = None;
         Ok(())
@@ -537,7 +550,7 @@ impl Overlay {
         }
         // Compact side mini player (slides cleanly below the toast card when the bar is at the top).
         let home_open = shown.panel.as_ref().is_some_and(|p| p.what == What::Home && p.monitor == self.m.id);
-        let show_player = primary && st.cfg.look.side_player && st.track.is_some() && !home_open;
+        let show_player = primary && st.cfg.look.side_player && st.track.is_some() && !(home_open && st.cfg.home.media);
         let want_player = show_player.then(|| {
             let s = views::size(st, &sh, cx.ctx, &What::SidePlayer);
             let y = if top_edge {

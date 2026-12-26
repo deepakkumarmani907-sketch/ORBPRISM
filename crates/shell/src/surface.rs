@@ -57,6 +57,7 @@ struct Body {
     area: Rect,
     total: f32,
     scroll: f32,
+    clearing: bool,
     out: Out,
 }
 
@@ -92,6 +93,7 @@ impl Body {
             area,
             total,
             scroll: 0.0,
+            clearing: false,
             out: Out::default(),
         })
     }
@@ -232,6 +234,29 @@ impl Body {
                     keep
                 });
             }
+        }
+        // Smooth compositor slide-right + fade-out when the user presses "Clear everything" in Notifications or Stash.
+        let clearing_now = (cx.st.tab == crate::state::Tab::Notes && cx.st.notes_clearing.is_some()) || (cx.st.tab == crate::state::Tab::Stash && cx.st.stash_clearing.is_some());
+        let want_clear = matches!(w, What::Home) && clearing_now;
+        if want_clear && !self.clearing && !cx.motion.reduced {
+            self.clearing = true;
+            let c = &cx.gfx.compositor;
+            let dur = smooth_compose::glass::span(Duration::from_millis(320));
+            let ease = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.4, Y: 0.0 }, Vector2 { X: 1.0, Y: 1.0 })?;
+            let slide = c.CreateVector3KeyFrameAnimation()?;
+            slide.SetDuration(dur)?;
+            slide.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: (56.0 * k).round(), Y: -(self.scroll * k).round(), Z: 0.0 }, &ease)?;
+            self.scroller.StartAnimation(h!("Offset"), &slide)?;
+            let op = c.CreateScalarKeyFrameAnimation()?;
+            op.SetDuration(dur)?;
+            op.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease)?;
+            self.scroller.StartAnimation(h!("Opacity"), &op)?;
+        } else if !want_clear && self.clearing {
+            // A fresh notification or copied item arrived mid-clear: restore visibility immediately.
+            self.clearing = false;
+            smooth_compose::glass::put(&self.scroller, h!("Offset.X"), 0.0)?;
+            smooth_compose::glass::put(&self.scroller, h!("Offset.Y"), -(self.scroll * k).round())?;
+            smooth_compose::glass::put(&self.scroller, h!("Opacity"), 1.0)?;
         }
         Ok(())
     }
@@ -1067,15 +1092,40 @@ impl Surface {
     }
     /// Colours or sizes changed: start over without a transition, preserving scroll position.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
+        self.redo_smooth(cx, style, Duration::ZERO, false)
+    }
+    /// Smoothly morph glass colours (and optionally cross-fade page content on Dark ↔ Light theme switches).
+    /// Keeping `crossfade_page = false` on wallpaper changes avoids double-exposing/flickering text & icons.
+    pub fn redo_smooth(&mut self, cx: &Cx, style: &GlassStyle, time: Duration, crossfade_page: bool) -> Result<()> {
         let keep_scroll = self.page.body.as_ref().map(|b| b.scroll);
-        self.glass.style(style, &cx.st.pal)?;
+        if time.is_zero() {
+            self.glass.style(style, &cx.st.pal)?;
+            for (p, _) in self.old.drain(..) {
+                p.remove(&self.glass);
+            }
+            let mut next = Page::new(cx, &self.glass)?;
+            next.quiet_glyphs = true;
+            next.paint(cx, &self.glass, &self.what, self.rect, false, keep_scroll)?;
+            std::mem::replace(&mut self.page, next).remove(&self.glass);
+            return Ok(());
+        }
+        self.glass.style_smooth(style, &cx.st.pal, time)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }
         let mut next = Page::new(cx, &self.glass)?;
         next.quiet_glyphs = true;
         next.paint(cx, &self.glass, &self.what, self.rect, false, keep_scroll)?;
-        std::mem::replace(&mut self.page, next).remove(&self.glass);
+        if crossfade_page {
+            for v in [&next.root, &next.above] {
+                fade(v, Some(0.0), 1.0, time, Duration::ZERO)?;
+            }
+            let was = std::mem::replace(&mut self.page, next);
+            was.leave(time)?;
+            self.old.push((was, Instant::now() + time));
+        } else {
+            std::mem::replace(&mut self.page, next).remove(&self.glass);
+        }
         Ok(())
     }
     /// A point of the overlay as a point of the page, if it is on this glass.

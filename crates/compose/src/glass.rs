@@ -108,6 +108,12 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// Last backdrop kind (`0` = Live, `1` = Wallpaper, `2` = Solid) so Dark ↔ Light skips needless backdrop fade.
+    backdrop_kind: Cell<Option<u8>>,
+    /// Previous backdrop visual briefly retained beneath `self.backdrop` during a smooth wallpaper/mode cross-fade.
+    backdrop_old: RefCell<Option<(SpriteVisual, Instant)>>,
+    /// Raw COM pointer identity of the last applied wallpaper brush so Dark ↔ Light skips needless wallpaper cross-fades.
+    last_wall_brush: Cell<usize>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -184,6 +190,9 @@ impl Glass {
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            backdrop_kind: Cell::new(None),
+            backdrop_old: RefCell::new(None),
+            last_wall_brush: Cell::new(0),
         })
     }
 
@@ -208,6 +217,7 @@ impl Glass {
         let c = &self.gfx.compositor;
         match &s.backdrop {
             Backdrop::Live => {
+                self.backdrop_kind.set(Some(0));
                 // Raw blur washes colours out; scale saturation gently with the requested frost.
                 let sat = if p.dark { 1.15 + 0.65 * s.blur } else { 1.08 + 0.45 * s.blur };
                 if s.blur <= 0.02 {
@@ -220,8 +230,15 @@ impl Glass {
                     self.backdrop.SetBrush(&brush)?;
                 }
             }
-            Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
-            Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
+            Backdrop::Wallpaper(b) => {
+                self.backdrop_kind.set(Some(1));
+                self.last_wall_brush.set(b.as_raw() as usize);
+                self.backdrop.SetBrush(b)?;
+            }
+            Backdrop::Solid => {
+                self.backdrop_kind.set(Some(2));
+                self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
+            }
         }
         if let Some(f) = &*self.frost.borrow() {
             let live = matches!(s.backdrop, Backdrop::Live) && s.blur > 0.02;
@@ -261,6 +278,155 @@ impl Glass {
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
+        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
+        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+    }
+
+    /// Smoothly morph glass tint, rim, and backdrop on the compositor (e.g. Dark ↔ Light or Live ↔ Wallpaper ↔ Solid).
+    pub fn style_smooth(&self, s: &GlassStyle, p: &Palette, time: Duration) -> Result<()> {
+        if time.is_zero() {
+            return self.style(s, p);
+        }
+        let c = &self.gfx.compositor;
+        let ease = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.25, Y: 0.1 }, Vector2 { X: 0.25, Y: 1.0 })?;
+        let animate_color = |stop: &CompositionColorGradientStop, target: Color| -> Result<()> {
+            let a = c.CreateColorKeyFrameAnimation()?;
+            a.SetInterpolationColorSpace(CompositionColorSpace::Rgb)?;
+            a.SetDuration(span(time))?;
+            a.InsertKeyFrameWithEasingFunction(1.0, ui_color(target), &ease)?;
+            stop.StartAnimation(h!("Color"), &a)
+        };
+        let next_kind = match &s.backdrop {
+            Backdrop::Live => 0,
+            Backdrop::Wallpaper(_) => 1,
+            Backdrop::Solid => 2,
+        };
+        let next_wall_ptr = match &s.backdrop {
+            Backdrop::Wallpaper(b) => b.as_raw() as usize,
+            _ => 0,
+        };
+        let prev_kind = self.backdrop_kind.replace(Some(next_kind));
+        let prev_wall_ptr = self.last_wall_brush.replace(next_wall_ptr);
+        let kind_changed = prev_kind != Some(next_kind);
+        let wall_swap = next_kind == 1 && prev_kind == Some(1) && next_wall_ptr != prev_wall_ptr;
+        // Helper: keep the old backdrop visual underneath briefly so swaps cross-fade with zero flash.
+        let keep_old_backdrop = || -> Result<()> {
+            if let Ok(old_brush) = self.backdrop.Brush() {
+                if let Some((prev, _)) = self.backdrop_old.borrow_mut().take() {
+                    let _ = self.backdrop.Parent().and_then(|p| p.Children()).and_then(|kids| kids.Remove(&prev));
+                }
+                let under = c.CreateSpriteVisual()?;
+                under.SetBrush(&old_brush)?;
+                if prev_kind == Some(1) {
+                    under.SetOffset(Vector3::default())?;
+                    under.SetSize(self.rim.Size()?)?;
+                } else {
+                    let expr = |e: &HSTRING| self.expr(e);
+                    under.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+                    under.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
+                }
+                self.backdrop.Parent()?.Children()?.InsertBelow(&under, &self.backdrop)?;
+                self.backdrop_old.replace(Some((under, Instant::now() + time)));
+            }
+            Ok(())
+        };
+        // Smoothly cross-fade backdrop changes (Solid ↔ Live ↔ Wallpaper, or Wallpaper A → B) with zero flicker.
+        let prev_solid = self.backdrop.Brush().ok().and_then(|b| b.cast::<CompositionColorBrush>().ok());
+        match (&s.backdrop, prev_solid) {
+            (Backdrop::Solid, Some(brush)) => {
+                let a = c.CreateColorKeyFrameAnimation()?;
+                a.SetInterpolationColorSpace(CompositionColorSpace::Rgb)?;
+                a.SetDuration(span(time))?;
+                a.InsertKeyFrameWithEasingFunction(1.0, ui_color(p.solid), &ease)?;
+                brush.StartAnimation(h!("Color"), &a)?;
+            }
+            _ => {
+                if kind_changed || wall_swap {
+                    let _ = keep_old_backdrop();
+                }
+                match &s.backdrop {
+                    Backdrop::Live => {
+                        let sat = if p.dark { 1.15 + 0.65 * s.blur } else { 1.08 + 0.45 * s.blur };
+                        if s.blur <= 0.02 {
+                            self.backdrop.SetBrush(&c.CreateHostBackdropBrush()?)?;
+                        } else {
+                            let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
+                            let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, sat);
+                            let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+                            brush.SetSourceParameter(h!("behind"), &c.CreateHostBackdropBrush()?)?;
+                            self.backdrop.SetBrush(&brush)?;
+                        }
+                    }
+                    Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+                    Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
+                }
+                let expr = |e: &HSTRING| self.expr(e);
+                if let Backdrop::Wallpaper(_) = s.backdrop {
+                    self.backdrop.StopAnimation(h!("Offset"))?;
+                    self.backdrop.StopAnimation(h!("Size"))?;
+                    self.backdrop.SetOffset(Vector3::default())?;
+                    self.backdrop.SetSize(self.rim.Size()?)?;
+                } else {
+                    self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+                    self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
+                }
+                if kind_changed || wall_swap {
+                    fade(&self.backdrop, Some(0.0), 1.0, time, Duration::ZERO)?;
+                }
+            }
+        }
+        if let Some(f) = &*self.frost.borrow() {
+            let live = matches!(s.backdrop, Backdrop::Live) && s.blur > 0.02;
+            if live {
+                let src = CompositionEffectSourceParameter::Create(h!("below"))?;
+                let sigma = s.shadow_reach * (0.18 + 0.78 * s.blur);
+                let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, sigma))?.CreateBrush()?;
+                brush.SetSourceParameter(h!("below"), &c.CreateBackdropBrush()?)?;
+                f.SetBrush(&brush)?;
+            }
+            f.SetIsVisible(live)?;
+        }
+        let mut animated_tint = false;
+        if let Ok(existing) = self.tint.Brush().and_then(|b| b.cast::<CompositionLinearGradientBrush>()) {
+            if let Ok(stops) = existing.ColorStops() {
+                if let (Ok(s0), Ok(s1)) = (stops.GetAt(0), stops.GetAt(1)) {
+                    animate_color(&s0, p.tint.0)?;
+                    animate_color(&s1, p.tint.1)?;
+                    animated_tint = true;
+                }
+            }
+        }
+        if !animated_tint {
+            let tint = c.CreateLinearGradientBrush()?;
+            tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+            tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
+            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
+            self.tint.SetBrush(&tint)?;
+        }
+        let mut animated_rim = false;
+        if let Ok(shape) = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>() {
+            if let Ok(existing) = shape.StrokeBrush().and_then(|b| b.cast::<CompositionLinearGradientBrush>()) {
+                if let Ok(stops) = existing.ColorStops() {
+                    if let (Ok(s0), Ok(s1)) = (stops.GetAt(0), stops.GetAt(1)) {
+                        animate_color(&s0, p.rim)?;
+                        animate_color(&s1, p.rim.alpha(p.rim.a * 0.3))?;
+                        animated_rim = true;
+                    }
+                }
+            }
+            if !animated_rim {
+                let rim = c.CreateLinearGradientBrush()?;
+                rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+                rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+                rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
+                rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
+                shape.SetStrokeBrush(&rim)?;
+            }
+        }
+        self.shadow.SetBrush(&s.shadow)?;
+        let r = s.shadow_reach;
+        let expr = |e: &HSTRING| self.expr(e);
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
     }
@@ -414,12 +580,22 @@ impl Glass {
     pub fn leaving(&self) -> bool {
         self.fade_until.get().is_some()
     }
-    /// Finish a `pop_out`. Returns when to call again.
+    /// Finish a `pop_out` and clean up any completed backdrop cross-fade layer. Returns when to call again.
     pub fn tick(&self, now: Instant) -> Result<Option<Instant>> {
-        match self.fade_until.get() {
-            Some(t) if now >= t => self.hide().map(|_| None),
-            other => Ok(other),
+        let mut next_old = None;
+        let remove_old = matches!(&*self.backdrop_old.borrow(), Some((_, t)) if now >= *t);
+        if remove_old {
+            if let Some((prev, _)) = self.backdrop_old.borrow_mut().take() {
+                let _ = self.backdrop.Parent().and_then(|p| p.Children()).and_then(|kids| kids.Remove(&prev));
+            }
+        } else if let Some((_, t)) = &*self.backdrop_old.borrow() {
+            next_old = Some(*t);
         }
+        let next_fade = match self.fade_until.get() {
+            Some(t) if now >= t => self.hide().map(|_| None)?,
+            other => other,
+        };
+        Ok(next_fade.into_iter().chain(next_old).min())
     }
 }
 

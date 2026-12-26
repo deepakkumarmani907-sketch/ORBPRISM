@@ -84,6 +84,10 @@ pub enum Tick {
     TrayClick,
     /// Safety timeout for the next-song loading indicator.
     MediaLoad,
+    /// Finish clearing notifications after their smooth slide-out animation completes.
+    NotesClear,
+    /// Finish clearing stash items after their smooth slide-out animation completes.
+    StashClear,
     /// Auto-open an island's panel after the cursor rests on it.
     AutoOpen,
     /// Auto-close open panel after cursor leaves bar & panel.
@@ -126,7 +130,7 @@ pub struct Services {
     pub net: Sender<net::Cmd>,
     pub notes: Sender<notify::Cmd>,
     pub light: Sender<power::Cmd>,
-    pub stats: Sender<Option<bool>>,
+    pub stats: Sender<(Option<bool>, bool)>,
     pub clips: Sender<()>,
     pub loader: Loader,
 }
@@ -217,6 +221,12 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// Use a smooth compositor cross-fade on the next scheduled restyle (theme/background/accent changes).
+    smooth_restyle: bool,
+    /// Cross-fade page content only on Dark ↔ Light theme changes (not blur slider drags or wallpaper swaps).
+    smooth_crossfade: bool,
+    /// Digest of the last received wallpaper thumbnail to deduplicate identical WM_SETTINGCHANGE / watcher events.
+    wall_sig: String,
     quit: bool,
 }
 
@@ -311,6 +321,9 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            smooth_restyle: false,
+            smooth_crossfade: false,
+            wall_sig: String::new(),
             quit: false,
         };
         a.tidy();
@@ -470,7 +483,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
@@ -554,7 +567,8 @@ impl App {
                     Some(What::Widget(Island::Cpu)) => Some(false),
                     _ => None,
                 };
-                let _ = self.to.stats.send(top);
+                let with_gpu = self.st.cfg.bar.order.contains(&Island::Gpu) || matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Widget(Island::Gpu)));
+                let _ = self.to.stats.send((top, with_gpu));
             }
             Tick::Pill => {
                 let now = Instant::now();
@@ -682,7 +696,11 @@ impl App {
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
-            Tick::Restyle => self.restyle(),
+            Tick::Restyle => {
+                let smooth = std::mem::take(&mut self.smooth_restyle);
+                let crossfade = std::mem::take(&mut self.smooth_crossfade);
+                self.restyle_mode(smooth, crossfade);
+            }
             Tick::RestyleApps => self.restyle_apps(),
             Tick::Display => self.rebuild(),
             Tick::Trim => {
@@ -697,6 +715,16 @@ impl App {
                 if self.st.media_loading.take().is_some() {
                     self.dirty |= topic::MEDIA;
                 }
+            }
+            Tick::NotesClear => {
+                self.st.notes_clearing = None;
+                self.st.notes.clear();
+                self.dirty |= topic::NOTES;
+            }
+            Tick::StashClear => {
+                self.st.stash_clearing = None;
+                let gone = self.st.stash.clear();
+                self.forget_pictures(gone);
             }
             Tick::Blink => {
                 if self.st.settings_blink.as_ref().is_some_and(|(_, u)| *u > Instant::now()) {
@@ -750,8 +778,10 @@ impl App {
                 if look != self.st.look {
                     self.st.look = look;
                     self.look();
-                    self.restyle();
-                    self.wallpaper();
+                    self.restyle_mode(true, true);
+                    if what != 0x14 {
+                        self.wallpaper();
+                    }
                 }
                 self.after(Tick::Display, 400);
             }
@@ -971,9 +1001,13 @@ impl App {
             }
             Msg::Stats(s, top) => {
                 st.cpu.push_back(s.cpu);
+                st.gpu.push_back(s.gpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 while st.cpu.len() > 60 {
                     st.cpu.pop_front();
+                }
+                while st.gpu.len() > 60 {
+                    st.gpu.pop_front();
                 }
                 while st.traffic.len() > 60 {
                     st.traffic.pop_front();
@@ -1115,18 +1149,25 @@ impl App {
                 }
             }
             Msg::Wallpaper(small, accent, blurred, edges) => {
+                let sig = util::sha256(&small.bgra);
+                let edges_same = edges.len() == self.edges.len() && edges.iter().all(|(id, t, b)| self.edges.get(id).is_some_and(|(et, eb)| et == t && eb == b));
+                let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
+                let glass_changed = !blurred.is_empty() && (sig != self.wall_sig || self.walls.is_empty());
+                if sig == self.wall_sig && accent == st.accent && edges_same && !glass_changed {
+                    return;
+                }
+                self.wall_sig = sig;
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 self.walls.shrink_to_fit();
                 self.edges = edges.into_iter().map(|(id, top, bot)| (id, (top, bot))).collect();
                 self.edges.shrink_to_fit();
-                let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
-                let glass = !self.walls.is_empty();
-                let changed = accent != st.accent || glass;
+                let changed = accent != st.accent || glass_changed;
                 st.accent = accent;
                 self.look();
                 if changed {
-                    self.restyle();
+                    // Cross-fade wallpaper & accent tint smoothly WITHOUT flickering page text/icons.
+                    self.restyle_mode(true, false);
                 } else {
                     for s in &mut self.screens {
                         s.set_edges(&self.st, self.edges.get(&s.m.id));
@@ -1184,11 +1225,14 @@ impl App {
         }
     }
     pub fn restyle(&mut self) {
+        self.restyle_mode(false, false);
+    }
+    pub fn restyle_mode(&mut self, smooth: bool, crossfade_page: bool) {
         let solid = self.solid();
         for s in &mut self.screens {
             s.set_edges(&self.st, self.edges.get(&s.m.id));
             let wall = self.walls.get(&s.m.id).filter(|_| self.st.cfg.look.glass == Glass::Wallpaper);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            let _ = s.restyle(&self.st, self.motion, solid, wall, smooth, crossfade_page);
         }
         self.dirty = topic::ALL;
     }
@@ -1644,7 +1688,7 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
-            What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
+            What::Widget(Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network) => {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }
@@ -1722,6 +1766,15 @@ impl App {
             notify::Event::Denied => self.st.notes_denied = true,
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
+                if self.st.notes_clearing.is_some() {
+                    // Ignore the empty clear-echo while the slide-out animation plays;
+                    // if a genuinely new notification arrives mid-clear, end the animation immediately.
+                    if new.is_empty() && v.is_empty() {
+                        return;
+                    }
+                    self.cancel(Tick::NotesClear);
+                    self.st.notes_clearing = None;
+                }
                 self.st.notes = v;
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
@@ -1976,6 +2029,9 @@ impl App {
                 self.thin_out();
             }
             if glass_changed {
+                let text_same = was.general.language == now.general.language && was.look.font == now.look.font;
+                self.smooth_restyle |= text_same;
+                self.smooth_crossfade |= text_same && was.look.theme != now.look.theme;
                 self.later(Tick::Restyle, 25);
             } else if tint_changed {
                 // Live zero-flicker glass opacity across Settings, bar, pill, menus & all popups!

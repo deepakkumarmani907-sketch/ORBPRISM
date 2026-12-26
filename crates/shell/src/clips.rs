@@ -72,6 +72,11 @@ impl App {
         if !self.st.cfg.feeds.clipboard {
             return;
         }
+        if self.st.stash_clearing.take().is_some() {
+            self.cancel(Tick::StashClear);
+            let gone = self.st.stash.clear();
+            self.forget_pictures(gone);
+        }
         let shot = c.picture.is_some_and(|p| p.shot);
         // Its editor copies after every stroke. Only the last version is worth keeping.
         let front = wins::foreground();

@@ -181,6 +181,8 @@ pub enum Act {
     Window(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
+    /// Bring the app currently playing media to the foreground.
+    MediaOpen,
     Timer(i64),
     Focus,
     TimerPause,
@@ -398,11 +400,16 @@ pub struct State {
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
+    pub gpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
+    /// Active while the "Clear everything" slide-out animation is playing.
+    pub notes_clearing: Option<Instant>,
+    /// Active while the Stash "Clear everything" slide-out animation is playing.
+    pub stash_clearing: Option<Instant>,
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
@@ -493,10 +500,13 @@ impl State {
             in_use: Default::default(),
             stats: Default::default(),
             cpu: Default::default(),
+            gpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
             notes: vec![],
             notes_denied: false,
+            notes_clearing: None,
+            stash_clearing: None,
             toast: None,
             code: None,
             shot: None,
@@ -596,6 +606,52 @@ impl State {
         let under = |a: &str| id.strip_prefix(a).is_some_and(|r| r.starts_with('.'));
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
+    }
+    /// Resolve the currently playing media source (`SourceAppUserModelId`) to an open window handle
+    /// and/or launchable app id so clicking the song title or cover jumps straight to the player.
+    pub fn media_target(&self, source: &str) -> (Option<isize>, Option<String>) {
+        if source.trim().is_empty() {
+            return (None, None);
+        }
+        let stem = |s: &str| {
+            let base = s.rsplit(['\\', '/']).next().unwrap_or(s);
+            base.strip_suffix(".exe").or_else(|| base.strip_suffix(".EXE")).unwrap_or(base).to_lowercase()
+        };
+        let want = source.trim().to_lowercase();
+        let want_stem = stem(source);
+        // Handle UWP / Store AUMIDs like "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".
+        let bang = want.rsplit_once('!').map(|(_, tail)| tail.trim()).filter(|t| t.len() >= 3 && *t != "app");
+        let pkg_prefix = want.split_once('_').map(|(p, _)| p).or_else(|| want.split_once('!').map(|(p, _)| p));
+        // 1. Direct open window match (by AUMID, package prefix, UWP tail, or exe basename).
+        let win_match = self.wins.iter().find(|w| {
+            let wa = w.aumid.to_lowercase();
+            let we = stem(&w.exe);
+            (!wa.is_empty() && wa == want)
+                || (!wa.is_empty() && pkg_prefix.is_some_and(|p| p.len() >= 4 && wa.starts_with(p)))
+                || (!wa.is_empty() && want_stem.len() >= 3 && wa.contains(&want_stem))
+                || (!we.is_empty() && (we == want_stem || bang == Some(we.as_str())))
+                || (!we.is_empty() && we.len() >= 4 && want.contains(&we))
+        });
+        let hwnd = win_match.map(|w| w.hwnd);
+        // 2. Installed app id fallback (in case the player window is hidden to tray or closed).
+        let app_id = win_match
+            .and_then(|w| self.owner.get(&w.hwnd).cloned())
+            .or_else(|| self.apps.iter().find(|a| a.id.eq_ignore_ascii_case(source)).map(|a| a.id.clone()))
+            .or_else(|| {
+                self.apps
+                    .iter()
+                    .find(|a| {
+                        let ast = stem(&a.id);
+                        let an = a.name.to_lowercase();
+                        ast == want_stem || bang == Some(ast.as_str()) || an == want || an == want_stem || bang == Some(an.as_str())
+                    })
+                    .map(|a| a.id.clone())
+            })
+            .or_else(|| {
+                let pairs: Vec<(&str, &str)> = self.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+                smooth_core::tasks::match_app(source, source, &pairs).map(|i| self.apps[i].id.clone())
+            });
+        (hwnd, app_id)
     }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(a) = self.app(id) {
@@ -714,5 +770,19 @@ mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn media_target_matches_browsers_and_uwp_players() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false });
+        let win = |hwnd, exe: &str, aumid: &str| os::wins::Win { hwnd, title: String::new(), aumid: aumid.into(), exe: exe.into(), pid: 0, minimized: false, monitor: 0 };
+        st.wins = vec![
+            win(101, r"C:\Program Files\Google\Chrome\Application\chrome.exe", "Chrome"),
+            win(202, r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", ""),
+            win(303, r"C:\Users\u\AppData\Roaming\Spotify\Spotify.exe", ""),
+        ];
+        assert_eq!(st.media_target("Chrome").0, Some(101));
+        assert_eq!(st.media_target("MSEdge").0, Some(202));
+        assert_eq!(st.media_target("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify").0, Some(303));
+        assert_eq!(st.media_target(""), (None, None));
     }
 }

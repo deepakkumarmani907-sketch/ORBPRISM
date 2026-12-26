@@ -71,6 +71,9 @@ pub fn side_player(ui: &mut Ui) {
     if loading {
         ui.p.ring(art.cx(), art.cy(), 13.0, 2.6, 0.72, c.accent, c.track);
     }
+    let cs = ui.spot(art, tr("Open playing app"), 14.0, Act::MediaOpen);
+    cs.tip = Some(tr("Open playing app").into());
+    cs.lift = 2.0;
     top.cut_left(12.0);
     let mut info = top;
     let expand = info.cut_right(26.0).center(24.0, 24.0);
@@ -81,6 +84,8 @@ pub fn side_player(ui: &mut Ui) {
     let sub = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
     ui.text(title, rect(info.x, info.y + 8.0, info.w, 20.0), 13.5, 600, if loading { c.accent } else { c.text });
     ui.text(sub, rect(info.x, info.y + 30.0, info.w, 18.0), 11.5, 400, c.dim);
+    let ts = ui.spot(rect(info.x, info.y + 4.0, info.w, 48.0), tr("Open playing app"), 10.0, Act::MediaOpen);
+    ts.tip = Some(tr("Open playing app").into());
 
     a.cut_top(10.0);
     if t.duration > 0.0 {
@@ -179,6 +184,7 @@ fn island_glyph(i: Island) -> char {
     match i {
         Island::Memory => g::MEMORY,
         Island::Cpu => g::CPU,
+        Island::Gpu => g::GPU,
         Island::Disk => g::DISK,
         Island::Network => g::NETWORK,
         Island::Ai => g::BOLT,
@@ -193,6 +199,7 @@ fn island_purpose(i: Island) -> &'static str {
     match i {
         Island::Memory => tr("Live RAM usage and top memory apps"),
         Island::Cpu => tr("Live processor load and history chart"),
+        Island::Gpu => tr("Live GPU load, history chart and VRAM usage"),
         Island::Disk => tr("Free disk space and quick cleanup"),
         Island::Network => tr("Live download and upload speeds"),
         Island::Ai => tr("AI account plan limits and reset timers"),

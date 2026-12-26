@@ -144,6 +144,18 @@ impl App {
                 }
                 let _ = self.to.media.send(c);
             }
+            Act::MediaOpen => {
+                if let Some(src) = self.st.track.as_ref().map(|t| t.app.clone()) {
+                    let (hwnd, app_id) = self.st.media_target(&src);
+                    if let Some(h) = hwnd {
+                        self.close(false);
+                        wins::activate(h);
+                    } else if let Some(id) = app_id {
+                        self.close(false);
+                        self.launch(id, false);
+                    }
+                }
+            }
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
             Act::TimerPause => {
@@ -182,8 +194,17 @@ impl App {
                 self.forget_pictures(gone);
             }
             Act::StashClear => {
-                let gone = self.st.stash.clear();
-                self.forget_pictures(gone);
+                if self.st.stash.items.is_empty() || self.st.stash_clearing.is_some() {
+                    return;
+                }
+                if self.motion.reduced {
+                    let gone = self.st.stash.clear();
+                    self.forget_pictures(gone);
+                } else {
+                    self.st.stash_clearing = Some(Instant::now() + Duration::from_millis(340));
+                    self.after(Tick::StashClear, 340);
+                    self.dirty |= topic::LISTS;
+                }
             }
             Act::TodoDone(i) => {
                 if let Some(t) = self.st.todos.get_mut(i) {
@@ -216,10 +237,19 @@ impl App {
             }
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::NotesClear => {
+                if self.st.notes.is_empty() || self.st.notes_clearing.is_some() {
+                    return;
+                }
                 let _ = self.to.notes.send(notify::Cmd::Clear);
-                self.st.notes.clear();
                 self.st.toast = None;
-                self.dirty |= topic::NOTES;
+                if self.motion.reduced {
+                    self.st.notes.clear();
+                    self.dirty |= topic::NOTES;
+                } else {
+                    self.st.notes_clearing = Some(Instant::now() + Duration::from_millis(340));
+                    self.after(Tick::NotesClear, 340);
+                    self.dirty |= topic::NOTES;
+                }
             }
             Act::CopyCode => {
                 if let Some(c) = self.st.code.clone() {

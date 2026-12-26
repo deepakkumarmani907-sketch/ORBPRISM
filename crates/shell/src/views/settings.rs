@@ -130,7 +130,8 @@ pub fn search_hits(query: &str) -> Vec<(Page, &'static str)> {
         (Page::Look, "Glass opacity", "transparency transparent alpha clear see through"),
         (Page::Look, "Blur strength", "frost frosted glass blur"),
         (Page::Look, "Quick settings tile size", "quick scale tiles size"),
-        (Page::Look, "Side music player", "mini player side card song music"),
+        (Page::Look, "Music player in Home", "music player home card song"),
+        (Page::Look, "Side music player above apps", "mini player side card song music float above"),
         (Page::Look, "Low-memory mode", "ram memory storage optimize low end battery"),
         (Page::Look, "Accent", "color colour wallpaper theme hue"),
         (Page::Look, "Typeface", "font family text segoe"),
@@ -147,7 +148,7 @@ pub fn search_hits(query: &str) -> Vec<(Page, &'static str)> {
         (Page::Bar, "Hide by itself", "auto hide autohide"),
         (Page::Bar, "Edge pop-up lighting", "glow light edge popup auto hide wallpaper"),
         (Page::Bar, "Keep space for the bar", "reserve space maximized"),
-        (Page::Bar, "Islands & placement", "order left middle right side clock status move"),
+        (Page::Bar, "Islands & placement", "order left middle right side clock status move gpu cpu ram"),
         (Page::Bar, "Magnify icons", "zoom magnify dock lens"),
         (Page::Bar, "Magnification size", "zoom scale magnify size"),
         (Page::Bar, "Addons", "removed hidden restore plus icon"),
@@ -321,6 +322,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Apps => tr("Apps"),
         Island::Memory => tr("Memory"),
         Island::Cpu => tr("Processor"),
+        Island::Gpu => tr("GPU"),
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
@@ -383,7 +385,8 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, norm, None, tr("Quick settings tile size"), Slide::QuickScale);
             }
-            l.toggle(tr("Side music player"), tr("Side mini player card while music plays"), cfg.look.side_player, |c| c.look.side_player ^= true);
+            l.toggle(tr("Music player in Home"), tr("Show the music player inside the Home panel"), cfg.home.media, |c| c.home.media ^= true);
+            l.toggle(tr("Side music player above apps"), tr("Show a floating mini player card above apps while music plays"), cfg.look.side_player, |c| c.look.side_player ^= true);
             l.toggle(tr("Low-memory mode"), tr("Reduces RAM, disk cache, icon oversampling and polling for low-end devices"), cfg.look.low_power, |c| c.look.low_power ^= true);
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");

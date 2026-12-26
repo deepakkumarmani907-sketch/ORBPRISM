@@ -9,7 +9,7 @@ ORBPRISM is a native Rust Windows 11 shell derived from [Smooth](https://github.
 
 ## What it does
 
-**The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
+**The bar** has one island per thing: apps, date and weather, memory, processor, **GPU** (live `%`, sparkline & dedicated VRAM), disks, network, AI plan limits, GitHub
 activity, screen time (app icons + total time), and wallpaper — or unite all resting islands into a single connected glass bar.
 Drag islands and apps to reorder them. Icons magnify under the pointer inside crisp circular glass boundaries, windows show live
 previews that can be dragged to where the window should go, and a program that wants you turns amber. Unused islands and Quick Settings
@@ -26,10 +26,10 @@ a running timer, the next event, a **single smooth brightness or volume bar** (W
 while ORBPRISM replaces the taskbar), a microphone or camera in use, a Do Not Disturb moon indicator next to the battery percentage, or a login code to copy.
 Click it and it becomes the home panel:
 
-- player with seeking, Always-visible Previous/Next buttons, and an optional compact **side mini player**;
+- player with seeking, always-visible Previous/Next buttons, clickable album art & title to jump to the playing app, and separate **Music player in Home** / **Side music player above apps** toggles;
 - draggable timer progress bar and focus mode;
-- stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
-- to-do list, notifications (optional full takeover suppressing duplicate Windows banners into one top-right card), and calendar with festival & government holiday highlights. “Dentist at 3 pm tomorrow” is enough to add an event.
+- stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program (with smooth **Clear everything** animation);
+- to-do list, notifications (optional full takeover suppressing duplicate Windows banners into one top-right card, with smooth **Clear everything** animation), and calendar with festival & government holiday highlights. “Dentist at 3 pm tomorrow” is enough to add an event.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
@@ -60,7 +60,7 @@ mode, colour picker, night light, cast, **Accessibility**, and the icons other p
 
 ![Light theme: weather, home panel and Settings with live search and toggle switches](docs/images/light.jpg)
 
-Colours follow the wallpaper. There is a dark and a light theme, English and Polish, keyboard control everywhere, names
+Colours follow the wallpaper with **flicker-free wallpaper cross-fades** and **smooth GPU-compositor Light ↔ Dark transitions**. There is a dark and a light theme, English and Polish, keyboard control everywhere, names
 and values for screen readers, and no movement when Windows is told to show no animations.
 
 | Keys | |

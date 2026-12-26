@@ -14,6 +14,12 @@ What is under a version here becomes the text of its release, and what the progr
 
 ### New
 
+- Live GPU monitoring island (`GPU`) and expanded **Graphics** panel with live 3D/Compute/Copy/VideoDecode/Graphics utilization (grouped per adapter like Task Manager via DXGI + lazy `pdh.dll`), sparkline history graph, adapter name, and dedicated VRAM usage bar (verified live on NVIDIA GeForce RTX 3050 Laptop GPU).
+- Smooth, visibly noticeable GPU-compositor transitions for Light ↔ Dark / Like Windows (`680 ms` Normal / `900 ms` Relaxed / `420 ms` Snappy, RGB color lerp) and true flicker-free wallpaper cross-fades.
+- Separate **Music player in Home** and **Side music player above apps** toggles under *Settings → Appearance* (no duplicate overlap).
+- Smooth GPU-compositor slide-right + fade-out **Clear everything** animations in both **Home → Notifications** and **Home → Stash**, with `"Clearing…"` feedback and mid-clear new-item safety.
+- Clickable album cover and song title/artist in both the Home and Side music players to jump directly to the playing app (supports browsers and UWP/Store AUMIDs).
+- Updated showcase images (`docs/images/banner.webp`, `clipboard.jpg`, `dark.jpg`, `light.jpg`), docs, comments, and `film/` scripts with the standalone ORBPRISM circular glass orb logo and naming.
 - Single brightness and volume indicators: Windows' duplicate native brightness and volume flyouts are suppressed while ORBPRISM replaces the taskbar, and muting or changing brightness glides smoothly.
 - Live Settings search with instant jump-to-section and a pulsing highlight ring on the matching setting.
 - Addons screen storing removed Quick settings tiles and hidden taskbar islands with a `+` button to restore each one.
@@ -25,6 +31,9 @@ What is under a version here becomes the text of its release, and what the progr
 
 ### Fixed
 
+- GPU PDH counter reader now accepts `PDH_CSTATUS_NEW_DATA` (`status = 1`), aggregates across all engine types per adapter LUID, and avoids double-counting dual-GPU VRAM.
+- Eliminated wallpaper change flicker: `Glass::style_smooth()` retains the old wallpaper visual underneath while cross-fading the new one, tracks wallpaper brush pointer identity, deduplicates identical wallpaper events via SHA-256, and skips full page cross-fade during wallpaper/blur/accent updates.
+- Fixed a rare stuck invisible list state when a new notification or copied item arrived mid-clear animation (`Body::paint` restores offset and opacity cleanly).
 - Releasing the Quick settings brightness slider no longer triggers a spurious brightness popup.
 - Auto-open no longer switches panels when pointing at buttons inside an already-open panel.
 - Auto-opened panels no longer close unexpectedly while hovering tiles, opening a menu, or dragging sliders.
