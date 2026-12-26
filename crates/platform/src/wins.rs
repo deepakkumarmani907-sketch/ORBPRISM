@@ -414,7 +414,7 @@ pub enum Change {
 
 /// Report `Change::Moved` as well.
 pub static FOLLOW: AtomicBool = AtomicBool::new(false);
-/// Suppress Windows' duplicate hardware OSD flyout (brightness/volume) while Smooth replaces the taskbar.
+/// Suppress Windows' duplicate hardware OSD flyout (brightness/volume) while ORBPRISM replaces the taskbar.
 pub static HIDE_OSD: AtomicBool = AtomicBool::new(false);
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
 const MOVES: Duration = Duration::from_millis(50);

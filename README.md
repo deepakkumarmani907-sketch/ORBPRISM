@@ -1,7 +1,7 @@
 <p align="center"><img src="crates/shell/res/orbprism.png" width="128" height="128" alt="ORBPRISM"></p>
 <h1 align="center">ORBPRISM</h1>
 
-Version `1.0.1` · Windows 11 (x64) · `orbprism.exe` · Intended repository: `https://github.com/deepakkumarmani907-sketch/orbprism` *(not yet published)*
+Version `1.0.1` · Windows 11 (x64) · `orbprism.exe` · Repository: `https://github.com/deepakkumarmani907-sketch/ORBPRISM` *(private)*
 
 ORBPRISM is a native Rust Windows 11 shell derived from [Smooth](https://github.com/fursonek/smooth) (GPL-3.0).
 
@@ -91,7 +91,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Once releases are published at `https://github.com/deepakkumarmani907-sketch/orbprism`, download `orbprism.exe` (single file). Until then, build it locally from source:
+Once releases are published at `https://github.com/deepakkumarmani907-sketch/ORBPRISM`, download `orbprism.exe` (single file). Until then, build it locally from source:
 
 ```
 orbprism.exe --try        beside the Windows taskbar, no keys taken
@@ -108,7 +108,7 @@ Visual Studio C++ build tools, and run `cargo build --release --locked -p smooth
 
 Needs Windows 11 on x64.
 
-**Updates:** Self-update endpoint is configured for `deepakkumarmani907-sketch/orbprism` and safely paused (`UPDATES_READY = false`) until compatible releases are published, so upstream Smooth releases can never overwrite ORBPRISM.
+**Updates:** Self-update endpoint is configured for `deepakkumarmani907-sketch/ORBPRISM` and safely paused (`UPDATES_READY = false`) until compatible releases are published, so upstream Smooth releases can never overwrite ORBPRISM.
 
 ## What it costs
 
@@ -134,7 +134,7 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to `https://github.com/deepakkumarmani907-sketch/orbprism/releases` *(paused until published)* |
+| New versions | nothing about you or your computer, to `https://github.com/deepakkumarmani907-sketch/ORBPRISM/releases` *(paused until published)* |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |

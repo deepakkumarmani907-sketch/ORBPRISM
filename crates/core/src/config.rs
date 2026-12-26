@@ -141,7 +141,7 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
-    /// Use a zero-delay logon scheduled task so Smooth is ready immediately after unlock.
+    /// Use a zero-delay logon scheduled task so ORBPRISM is ready immediately after unlock.
     pub fast_start: bool,
 }
 
@@ -250,7 +250,7 @@ pub struct Alerts {
     pub in_pill: bool,
     /// Show one notification only in the top-right corner (never duplicated in the pill).
     pub top_right: bool,
-    /// Hide Windows' own bottom-right notification banners for apps while keeping Smooth active.
+    /// Hide Windows' own bottom-right notification banners for apps while keeping ORBPRISM active.
     pub take_banners: bool,
     pub codes: bool,
     pub seconds: u32,
@@ -509,7 +509,7 @@ mod tests {
     }
     #[test]
     fn a_broken_file_is_kept() {
-        let p = std::env::temp_dir().join(format!("smooth-{}.toml", std::process::id()));
+        let p = std::env::temp_dir().join(format!("orbprism-{}.toml", std::process::id()));
         std::fs::write(&p, "[look\ntint = 0.5").unwrap();
         assert_eq!(Config::load(&p), Config::default());
         let copy = p.with_extension("broken.toml");
