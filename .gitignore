@@ -1,0 +1,29 @@
+# Build outputs
+/target/
+/out/
+*.pdb
+*.exe
+*.new.exe
+*.old.exe
+
+# Secrets, keys, and local environment files
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Local runtime data, logs, and temporary files
+*.log
+*.bak
+*.tmp
+*.orig
+*.zip
+desktop.ini
+crash.txt
+taskbar.txt
+banners-backup.txt
+config.toml
+config.broken.toml
+/stash/
