@@ -18,7 +18,7 @@ smooth-platform = { path = "crates/platform" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.9"
-windows-numerics = "0.3"
+windows-numerics = "0.101"
 windows-collections = "0.3"
 windows-core = "=0.62.2"
 
